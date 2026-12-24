@@ -2,8 +2,8 @@
 pkgname=gnome-keyring
 epoch=1
 pkgver=51.1
-pkgrel=1.1
-pkgdesc="Stores passwords and encryption keys (patched for multiline textual secrets)"
+pkgrel=1.2
+pkgdesc="Stores passwords and encryption keys (patched for multiline textual secrets and OpenSession race)"
 arch=('x86_64' 'aarch64')
 url="https://gitlab.gnome.org/GNOME/gnome-keyring"
 license=('GPL-2.0-or-later' 'LGPL-2.1-or-later')
@@ -32,13 +32,16 @@ install=gnome-keyring.install
 source=(
   "https://download.gnome.org/sources/${pkgname}/${pkgver%.*}/${pkgname}-${pkgver}.tar.xz"
   "fix-multiline-textual-keyring.patch"
+  "fix-opensession-client-race.patch"
 )
 sha256sums=('dfe7adc5876ef0670e7eba2907799bdbb8875ce58bb4208e1a52169bd16a47ca'
-            'ae7f3452b4196e5aca3bd777721037fec9e65de0d25ae393f0d09746b8c50f3f')
+            'ae7f3452b4196e5aca3bd777721037fec9e65de0d25ae393f0d09746b8c50f3f'
+            'd0ceea73a24e3884b3381ad8dffb0ad8f23dad343d54713c8d0ee6b0bf2df9ff')
 
 prepare() {
   cd "${pkgname}-${pkgver}"
   patch -Np1 -i "${srcdir}/fix-multiline-textual-keyring.patch"
+  patch -Np1 -i "${srcdir}/fix-opensession-client-race.patch"
 }
 
 build() {
@@ -49,9 +52,11 @@ build() {
 }
 
 check() {
-  local tests
-  tests="$(meson test -C build --list --suite 'gnome-keyring:gkm::secret-store')"
-  [[ -n "${tests}" && "${tests}" != 'No tests defined.' && "${tests}" != 'No suitable tests defined.' ]]
+  local suite tests
+  for suite in 'gnome-keyring:gkm::secret-store' 'gnome-keyring:gkr-daemon-opensession-race'; do
+    tests="$(meson test -C build --list --suite "${suite}")"
+    [[ -n "${tests}" && "${tests}" != 'No tests defined.' && "${tests}" != 'No suitable tests defined.' ]]
+  done
 
   local test_root
   test_root="$(mktemp -d)"
@@ -71,7 +76,10 @@ check() {
   XDG_CACHE_HOME="${test_root}/cache" \
   XDG_RUNTIME_DIR="${test_root}/runtime" \
   GNOME_KEYRING_TEST_PATH="${test_root}/test-data" \
-    meson test -C build --suite 'gnome-keyring:gkm::secret-store' --print-errorlogs
+    meson test -C build \
+      --suite 'gnome-keyring:gkm::secret-store' \
+      --suite 'gnome-keyring:gkr-daemon-opensession-race' \
+      --print-errorlogs
 }
 
 package() {
